@@ -69,16 +69,41 @@ export type GrowthInfo = {
     dayStem?: TwelveGrowth | TwelveGrowth[] | string;
 };
 /**
+ * 中五宫寄宫口径
+ * - 'yang8_yin2': 阳遁寄艮八（天禽随天任、值使落中寄艮八、中宫地干寄艮八），阴遁寄坤二（天禽随天芮）
+ * - 'kun2': 常寄坤二（阴阳遁均寄坤二，天禽恒随天芮）
+ */
+export type JiGongMode = 'yang8_yin2' | 'kun2';
+/**
+ * 排盘配置项
+ */
+export type QimenChartOptions = {
+    solarTerm?: string;
+    isYangdun?: boolean;
+    juNumber?: number;
+    yearDivide?: 'normal' | 'exact';
+    jiGong?: JiGongMode;
+};
+/**
+ * 六仪击刑单项类型
+ */
+export type LiuYiJiXingType = '甲子戊' | '甲戌己' | '甲申庚' | '甲午辛' | '甲辰壬' | '甲寅癸';
+/**
  * 六仪击刑类型
  * 甲子戊、甲戌己、甲申庚、甲午辛、甲辰壬、甲寅癸
  */
 export type LiuYiJiXing = {
     /** 是否击刑 */
     hasJiXing: boolean;
-    /** 击刑类型 */
-    type?: '甲子戊' | '甲戌己' | '甲申庚' | '甲午辛' | '甲辰壬' | '甲寅癸';
+    /** 击刑类型（若同宫多干击刑，取首个命中项） */
+    type?: LiuYiJiXingType;
     /** 击刑描述 */
     description?: string;
+    /** 全部命中的击刑项（并星宫双干场景保留完整信息） */
+    matches?: Array<{
+        type: LiuYiJiXingType;
+        description: string;
+    }>;
 };
 /**
  * 入墓信息
@@ -300,7 +325,7 @@ export type Palace = {
         /** 是否为寄宫 */
         isJi: boolean;
         /** 寄宫类型 */
-        type?: '阳遁寄艮八' | '阴遁寄坤二';
+        type?: '阳遁寄艮八' | '阴遁寄坤二' | '常寄坤二';
         /** 额外的天盘天干（中五宫的丁或天禽携带的天干） */
         extraHeavenlyStem?: HeavenlyStem;
         /** 额外的九星（天禽星） */

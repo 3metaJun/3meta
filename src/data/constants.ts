@@ -132,7 +132,7 @@ export const XUN_SHOU_VOIDNESS: Record<XunShou, [EarthlyBranch, EarthlyBranch]> 
 // 驿马地支
 export const POST_HORSE_MAP: Record<string, EarthlyBranch> = {
   申子辰: '寅',
-  亥卯未: '申',
+  亥卯未: '巳',
   寅午戌: '申',
   巳酉丑: '亥',
 };
