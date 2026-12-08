@@ -19,7 +19,8 @@ export const getBranchIndex = (branch: EarthlyBranch): number => {
 };
 
 export const findPalaceByBranch = (branch: EarthlyBranch): Position | undefined => {
-  return (Object.keys(PALACE_BRANCHES) as unknown as Position[]).find((p) => PALACE_BRANCHES[p].includes(branch));
+  const key = Object.keys(PALACE_BRANCHES).find((p) => PALACE_BRANCHES[Number(p) as Position].includes(branch));
+  return key === undefined ? undefined : (Number(key) as Position);
 };
 
 export const fixIndex = (index: number, max: number = 12): number => {

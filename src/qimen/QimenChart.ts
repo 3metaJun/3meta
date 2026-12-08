@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { Solar } from 'lunar-typescript';
-import { QimenChart as IQimenChart, Palace, FourPillars, TimeInfo, Yuan, JuType, Trigram, Position, EarthlyBranch, Gate, HeavenlyStem } from '../qimen-types';
+import { QimenChart as IQimenChart, QimenChartOptions, JiGongMode, Palace, FourPillars, TimeInfo, Yuan, JuType, Trigram, Position, EarthlyBranch, Gate, HeavenlyStem } from '../qimen-types';
 import { getXunShou, getYuan, getJuShu, arrangeDiPan, getZhiFuInfo, getZhiShiInfo, arrangeTianPan, arrangeDeities, arrangeGates, handleMiddlePalace, getZhiFuLuoGong, calculateLiuYiJiXing, calculateHiddenStems } from './calculator';
 import { PALACE_BRANCHES, PALACE_FIVE_ELEMENTS, PALACE_POSITIONS, XUN_SHOU_VOIDNESS, GATE_FIVE_ELEMENTS } from '../data/constants';
 
@@ -50,7 +50,7 @@ export class QimenChart implements IQimenChart {
   specialPatterns: any = {};
   hiddenStems: Map<Position, HeavenlyStem> = new Map();
 
-  static byDatetime(datetime: string | Date, opts?: { solarTerm?: string; isYangdun?: boolean; juNumber?: number; yearDivide?: 'normal' | 'exact' }) {
+  static byDatetime(datetime: string | Date, opts?: QimenChartOptions) {
     const d = dayjs(datetime);
     if (!d.isValid()) {
       throw new Error(`QimenChart.byDatetime: 无法解析的日期时间 ${JSON.stringify(datetime)}`);
@@ -62,6 +62,10 @@ export class QimenChart implements IQimenChart {
     if (opts?.isYangdun !== undefined && typeof opts.isYangdun !== 'boolean') {
       throw new Error(`QimenChart.byDatetime: isYangdun 必须是布尔值，收到 ${typeof opts.isYangdun} (${JSON.stringify(opts.isYangdun)})`);
     }
+    if (opts?.jiGong !== undefined && opts.jiGong !== 'yang8_yin2' && opts.jiGong !== 'kun2') {
+      throw new Error(`QimenChart.byDatetime: jiGong 必须是 'yang8_yin2' 或 'kun2'，收到 ${JSON.stringify(opts.jiGong)}`);
+    }
+    const jiGong: JiGongMode = opts?.jiGong ?? 'yang8_yin2';
     const dateStr = d.format('YYYY-MM-DD');
     const solar = Solar.fromYmdHms(d.year(), d.month() + 1, d.date(), d.hour(), d.minute(), d.second());
     const lunar = solar.getLunar();
@@ -98,11 +102,11 @@ export class QimenChart implements IQimenChart {
 
     const diPan = arrangeDiPan(ju.number, isYangdun);
     const zhiFuInfo = getZhiFuInfo(xunShou, diPan);
-    const { position: zhiFuLuoGong, timeStem: actualTimeStem } = getZhiFuLuoGong(hourGZ, xunShou, diPan);
-    const zhiShi = getZhiShiInfo(hourGZ, zhiFuInfo.position, isYangdun);
-    const tianPan = arrangeTianPan(zhiFuInfo.star, zhiFuLuoGong, diPan);
-    const deities = arrangeDeities(zhiFuLuoGong, isYangdun);
-    const gates = arrangeGates(zhiShi.position, zhiShi.gate);
+    const { position: zhiFuLuoGong, timeStem: actualTimeStem } = getZhiFuLuoGong(hourGZ, xunShou, diPan, isYangdun, jiGong);
+    const zhiShi = getZhiShiInfo(hourGZ, zhiFuInfo.position, isYangdun, jiGong);
+    const tianPan = arrangeTianPan(zhiFuInfo.star, zhiFuLuoGong, diPan, isYangdun, jiGong);
+    const deities = arrangeDeities(zhiFuLuoGong, isYangdun, jiGong);
+    const gates = arrangeGates(zhiShi.position, zhiShi.gate, isYangdun, jiGong);
 
     // 计算暗干排布
     const hiddenStems = calculateHiddenStems(
@@ -146,7 +150,7 @@ export class QimenChart implements IQimenChart {
       });
     });
 
-    const handled = handleMiddlePalace(isYangdun, palaces);
+    const handled = handleMiddlePalace(isYangdun, palaces, jiGong);
 
     const timeInfo: TimeInfo = {
       solarDate: dateStr,
@@ -194,8 +198,8 @@ export class QimenChart implements IQimenChart {
       const menPoItem = calcMenPo(p, gatePressure);
       if (menPoItem) menPo.push(menPoItem);
 
-      // 为每个宫位计算六仪击刑
-      const liuYiJiXing = calculateLiuYiJiXing(p.position, p.heavenlyStem as any);
+      // 为每个宫位计算六仪击刑（支持并星宫数组天干）
+      const liuYiJiXing = calculateLiuYiJiXing(p.position, p.heavenlyStem);
 
       const extraInauspicious = gatePressure === '制' && p.gate !== '无门'
         ? [{ name: '门受制', type: '门受制', position: p.position, description: `宫(${p.fiveElements})克${p.gate}(${GATE_FIVE_ELEMENTS[p.gate as Gate]})` }]
@@ -205,9 +209,12 @@ export class QimenChart implements IQimenChart {
         ? [{ name: '门迫', type: '门迫', position: p.position, description: `门迫：${p.gate}克宫` }]
         : [];
 
-      // 如果有六仪击刑，添加到凶格中
-      const liuYiJiXingInauspicious = liuYiJiXing.hasJiXing ?
-        [{ name: '六仪击刑', type: liuYiJiXing.type!, position: p.position, description: liuYiJiXing.description! }] : [];
+      // 如果有六仪击刑，添加到凶格中（多干同宫均命中时逐一记录）
+      const liuYiJiXingInauspicious = liuYiJiXing.hasJiXing
+        ? (liuYiJiXing.matches && liuYiJiXing.matches.length > 0
+          ? liuYiJiXing.matches.map(m => ({ name: '六仪击刑', type: m.type, position: p.position, description: m.description }))
+          : [{ name: '六仪击刑', type: liuYiJiXing.type!, position: p.position, description: liuYiJiXing.description! }])
+        : [];
 
       return {
         ...p,
@@ -242,7 +249,7 @@ export class QimenChart implements IQimenChart {
   /**
    * 快捷方法：直接用公历年月日时分秒生成排盘
    */
-  static fromSolar(yyyy: number, MM: number, dd: number, hh = 0, mm = 0, ss = 0, opts?: { solarTerm?: string; isYangdun?: boolean; juNumber?: number; yearDivide?: 'normal' | 'exact' }) {
+  static fromSolar(yyyy: number, MM: number, dd: number, hh = 0, mm = 0, ss = 0, opts?: QimenChartOptions) {
     // 逐个字段校验，避免越界数值被 dayjs 静默进位成另一个日期（如 month=13 -> 次年一月）
     const checkRange = (name: string, value: number, min: number, max: number) => {
       if (!Number.isInteger(value) || value < min || value > max) {

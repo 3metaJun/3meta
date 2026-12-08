@@ -1,4 +1,4 @@
-import { Deity, Gate, HeavenlyStem, Palace, Position, Star, XunShou, Yuan } from '../qimen-types';
+import { Deity, Gate, HeavenlyStem, JiGongMode, LiuYiJiXing, LiuYiJiXingType, Palace, Position, Star, XunShou, Yuan } from '../qimen-types';
 import {
   BRANCH_CONFLICT,
   DIZHI,
@@ -77,7 +77,21 @@ export const getZhiFuInfo = (xunShou: XunShou, diPan: Map<Position, HeavenlyStem
   return { star, position, heavenlyStem: zhiFuStem };
 };
 
-export const getZhiFuLuoGong = (shiGanZhi: string, xunShou: XunShou, diPan: Map<Position, HeavenlyStem>): { position: Position; timeStem: HeavenlyStem } => {
+export const resolveJiGongPosition = (isYangdun: boolean, jiGong: JiGongMode = 'yang8_yin2'): Position => {
+  return jiGong === 'kun2' ? 2 : (isYangdun ? 8 : 2);
+};
+
+export const resolveJiGongStar = (isYangdun: boolean, jiGong: JiGongMode = 'yang8_yin2'): Star => {
+  return jiGong === 'kun2' ? '天芮' : (isYangdun ? '天任' : '天芮');
+};
+
+export const getZhiFuLuoGong = (
+  shiGanZhi: string,
+  xunShou: XunShou,
+  diPan: Map<Position, HeavenlyStem>,
+  isYangdun: boolean = false,
+  jiGong: JiGongMode = 'yang8_yin2',
+): { position: Position; timeStem: HeavenlyStem } => {
   const timeStemRaw = shiGanZhi[0] as HeavenlyStem;
   const actualTimeStem = timeStemRaw === '甲' ? LIUJIA_XUN[xunShou] : timeStemRaw;
   let position: Position = 5;
@@ -87,40 +101,53 @@ export const getZhiFuLuoGong = (shiGanZhi: string, xunShou: XunShou, diPan: Map<
       break;
     }
   }
-  if (position === 5) position = 2;
+  if (position === 5) position = resolveJiGongPosition(isYangdun, jiGong);
   return { position, timeStem: actualTimeStem };
 };
 
-export const getZhiShiInfo = (shiZhi: string, zhiFuGong: Position, isYangdun: boolean) => {
-  const actualZhiFuGong = zhiFuGong === 5 ? 2 : zhiFuGong;
-  const zhiShiMen = (Object.keys(GATE_ORIGINAL_POSITIONS) as Gate[]).find((g) => GATE_ORIGINAL_POSITIONS[g] === actualZhiFuGong) as Gate;
+export const getZhiShiInfo = (
+  shiZhi: string,
+  zhiFuGong: Position,
+  isYangdun: boolean,
+  jiGong: JiGongMode = 'yang8_yin2',
+) => {
+  const hostGong = zhiFuGong === 5 ? resolveJiGongPosition(isYangdun, jiGong) : zhiFuGong;
+  const zhiShiMen = (Object.keys(GATE_ORIGINAL_POSITIONS) as Gate[]).find((g) => GATE_ORIGINAL_POSITIONS[g] === hostGong) as Gate;
   const xunShou = getXunShou(shiZhi);
   const xunBranch = xunShou[1];
   const shiBranch = shiZhi[1];
   const steps = (getBranchIndex(shiBranch as any) - getBranchIndex(xunBranch as any) + 12) % 12;
-  let position = GATE_ORIGINAL_POSITIONS[zhiShiMen];
+  // 按旬首实际所在九宫起数（旬首落中五时从 5 宫起数，而非先折算至寄宫再起数）
+  let position: number = zhiFuGong;
   for (let i = 0; i < steps; i += 1) {
     if (isYangdun) {
       position += 1;
-      if (position > 9) position = 1 as Position;
+      if (position > 9) position = 1;
     } else {
       position -= 1;
-      if (position < 1) position = 9 as Position;
+      if (position < 1) position = 9;
     }
   }
-  const rawPosition = position;
-  if (position === 5) position = isYangdun ? 8 : 2;
-  return { gate: zhiShiMen, position: position as Position, rawPosition };
+  const rawPosition = position as Position;
+  const finalPosition: Position = rawPosition === 5 ? resolveJiGongPosition(isYangdun, jiGong) : rawPosition;
+  return { gate: zhiShiMen, position: finalPosition, rawPosition };
 };
 
-export const arrangeTianPan = (zhiFuStar: Star, zhiFuLuoGong: Position, diPan: Map<Position, HeavenlyStem>) => {
+export const arrangeTianPan = (
+  zhiFuStar: Star,
+  zhiFuLuoGong: Position,
+  diPan: Map<Position, HeavenlyStem>,
+  isYangdun: boolean = false,
+  jiGong: JiGongMode = 'yang8_yin2',
+) => {
   const tianPan = new Map<Position, { star: Star; heavenlyStem: HeavenlyStem }>();
 
-  // 当值符星是天禽时（旬首六仪在中5宫），天禽跟随天芮
-  // 此时应以天芮作为基准排布天盘
-  const effectiveStar: Star = zhiFuStar === '天禽' ? '天芮' : zhiFuStar;
+  // 当值符星是天禽时（旬首六仪在中5宫），天禽按统一寄宫口径跟随宿主星（阳艮随天任 / 阴坤或常寄随天芮）
+  const hostStar = resolveJiGongStar(isYangdun, jiGong);
+  const effectiveStar: Star = zhiFuStar === '天禽' ? hostStar : zhiFuStar;
+  const resolvedLuoGong = zhiFuLuoGong === 5 ? resolveJiGongPosition(isYangdun, jiGong) : zhiFuLuoGong;
   const zhiFuIdx = STAR_SEQUENCE.indexOf(effectiveStar);
-  const startIdx = PALACE_CLOCKWISE.indexOf(zhiFuLuoGong === 5 ? 2 : zhiFuLuoGong);
+  const startIdx = PALACE_CLOCKWISE.indexOf(resolvedLuoGong);
 
   for (let i = 0; i < 8; i += 1) {
     const palace = PALACE_CLOCKWISE[(startIdx + i) % 8];
@@ -134,12 +161,10 @@ export const arrangeTianPan = (zhiFuStar: Star, zhiFuLuoGong: Position, diPan: M
   tianPan.set(5, { star: '天禽', heavenlyStem: diPan.get(5)! });
 
   // 如果值符星是天禽，需要在值符落宫额外设置天禽星和中5宫的天干
-  // 这样天禽就跟随天芮一起出现在落宫
-  if (zhiFuStar === '天禽' && zhiFuLuoGong !== 5) {
-    const existing = tianPan.get(zhiFuLuoGong);
+  if (zhiFuStar === '天禽') {
+    const existing = tianPan.get(resolvedLuoGong);
     if (existing) {
-      // 天禽跟随天芮，携带中5宫的天干
-      tianPan.set(zhiFuLuoGong, {
+      tianPan.set(resolvedLuoGong, {
         star: [existing.star, '天禽'] as any,
         heavenlyStem: [existing.heavenlyStem, diPan.get(5)!] as any
       });
@@ -149,46 +174,63 @@ export const arrangeTianPan = (zhiFuStar: Star, zhiFuLuoGong: Position, diPan: M
   return tianPan;
 };
 
-export const arrangeDeities = (zhiFuLuoGong: Position, isYangdun: boolean) => {
+export const arrangeDeities = (
+  zhiFuLuoGong: Position,
+  isYangdun: boolean,
+  jiGong: JiGongMode = 'yang8_yin2',
+) => {
   const deities: Map<Position, Deity> = new Map();
   const seq = isYangdun ? PALACE_CLOCKWISE : PALACE_COUNTER_CLOCKWISE;
-  const startIdx = seq.indexOf(zhiFuLuoGong === 5 ? 2 : zhiFuLuoGong);
+  const resolvedLuoGong = zhiFuLuoGong === 5 ? resolveJiGongPosition(isYangdun, jiGong) : zhiFuLuoGong;
+  const startIdx = seq.indexOf(resolvedLuoGong);
   ['值符', '腾蛇', '太阴', '六合', '白虎', '玄武', '九地', '九天'].forEach((shen, i) => {
     deities.set(seq[(startIdx + i) % 8], shen as Deity);
   });
   return deities;
 };
 
-export const handleMiddlePalace = (isYangdun: boolean, palaces: Palace[]): Palace[] => {
+export const handleMiddlePalace = (
+  isYangdun: boolean,
+  palaces: Palace[],
+  jiGong: JiGongMode = 'yang8_yin2',
+): Palace[] => {
   const result = palaces.map((p) => ({ ...p }));
   const center = result.find((p) => p.position === 5);
   if (!center) return result;
-  const targetPos = isYangdun ? 8 : 2;
+  const targetPos = resolveJiGongPosition(isYangdun, jiGong);
+  const hostStar = resolveJiGongStar(isYangdun, jiGong);
   const target = result.find((p) => p.position === targetPos);
   if (target) {
     const extra = center.earthlyStem as HeavenlyStem;
-    target.isJiGong = { isJi: true, type: isYangdun ? '阳遁寄艮八' : '阴遁寄坤二', extraHeavenlyStem: extra, extraStar: '' };
+    const jiType = jiGong === 'kun2' ? '常寄坤二' : (isYangdun ? '阳遁寄艮八' : '阴遁寄坤二');
+    target.isJiGong = { isJi: true, type: jiType, extraHeavenlyStem: extra, extraStar: '' };
     const existing = Array.isArray(target.earthlyStem) ? target.earthlyStem : [target.earthlyStem];
     target.earthlyStem = [existing[0], extra];
   }
-  const tianRui = result.find((p) => Array.isArray(p.star) ? (p.star as Star[]).includes('天芮') : p.star === '天芮');
-  // 只有当天芮所在宫位还没有天禽时才添加（避免与天禽作为值符星时的重复）
-  if (tianRui && tianRui.position !== 5) {
-    const hasQinAlready = Array.isArray(tianRui.star) && (tianRui.star as Star[]).includes('天禽');
+  const hostPalace = result.find((p) => Array.isArray(p.star) ? (p.star as Star[]).includes(hostStar) : p.star === hostStar);
+  // 只有当宿主星所在宫位还没有天禽时才添加（避免与天禽作为值符星时的重复）
+  if (hostPalace && hostPalace.position !== 5) {
+    const hasQinAlready = Array.isArray(hostPalace.star) && (hostPalace.star as Star[]).includes('天禽');
     if (!hasQinAlready) {
       const addStem = center.earthlyStem as HeavenlyStem;
-      const stars = Array.isArray(tianRui.star) ? tianRui.star.slice(0, 1) : [tianRui.star as Star];
-      tianRui.star = [stars[0], '天禽'];
-      const stems = Array.isArray(tianRui.heavenlyStem) ? tianRui.heavenlyStem.slice(0, 1) : [tianRui.heavenlyStem as HeavenlyStem];
-      tianRui.heavenlyStem = [stems[0], addStem];
+      const stars = Array.isArray(hostPalace.star) ? hostPalace.star.slice(0, 1) : [hostPalace.star as Star];
+      hostPalace.star = [stars[0], '天禽'];
+      const stems = Array.isArray(hostPalace.heavenlyStem) ? hostPalace.heavenlyStem.slice(0, 1) : [hostPalace.heavenlyStem as HeavenlyStem];
+      hostPalace.heavenlyStem = [stems[0], addStem];
     }
   }
   return result;
 };
 
-export const arrangeGates = (zhiShiGong: Position, zhiShiGate: Gate) => {
+export const arrangeGates = (
+  zhiShiGong: Position,
+  zhiShiGate: Gate,
+  isYangdun: boolean = false,
+  jiGong: JiGongMode = 'yang8_yin2',
+) => {
   const gates: Map<Position, Gate> = new Map();
-  const startIdx = PALACE_CLOCKWISE.indexOf(zhiShiGong === 5 ? 2 : zhiShiGong);
+  const resolvedZhiShiGong = zhiShiGong === 5 ? resolveJiGongPosition(isYangdun, jiGong) : zhiShiGong;
+  const startIdx = PALACE_CLOCKWISE.indexOf(resolvedZhiShiGong);
   const gateIdx = GATE_SEQUENCE.indexOf(zhiShiGate);
   for (let i = 0; i < 8; i += 1) {
     gates.set(PALACE_CLOCKWISE[(startIdx + i) % 8], GATE_SEQUENCE[(gateIdx + i) % 8]);
@@ -255,9 +297,12 @@ export const calculateHiddenStems = (
   return hiddenStems;
 };
 
-export const calculateLiuYiJiXing = (position: Position, tianGan: HeavenlyStem): { hasJiXing: boolean; type?: '甲子戊' | '甲戌己' | '甲申庚' | '甲午辛' | '甲辰壬' | '甲寅癸'; description?: string } => {
-  // 六仪击刑的判断条件 - 检查指定宫位的天盘天干是否构成击刑
-  const liuYiJiXingConditions: Array<{ tianGan: HeavenlyStem; gong: Position; type: '甲子戊' | '甲戌己' | '甲申庚' | '甲午辛' | '甲辰壬' | '甲寅癸'; description: string }> = [
+export const calculateLiuYiJiXing = (
+  position: Position,
+  tianGan: HeavenlyStem | HeavenlyStem[] | '无',
+): LiuYiJiXing => {
+  // 六仪击刑的判断条件 - 检查指定宫位的天盘天干（含并星宫数组天干）是否构成击刑
+  const liuYiJiXingConditions: Array<{ tianGan: HeavenlyStem; gong: Position; type: LiuYiJiXingType; description: string }> = [
     { tianGan: '戊', gong: 3, type: '甲子戊', description: '甲子戊+震3宫（子刑卯）' },
     { tianGan: '己', gong: 2, type: '甲戌己', description: '甲戌己+坤2宫（戌刑未）' },
     { tianGan: '庚', gong: 8, type: '甲申庚', description: '甲申庚+艮8宫（申刑寅）' },
@@ -266,15 +311,25 @@ export const calculateLiuYiJiXing = (position: Position, tianGan: HeavenlyStem):
     { tianGan: '癸', gong: 4, type: '甲寅癸', description: '甲寅癸+巽4宫（寅刑巳）' }
   ];
 
-  const condition = liuYiJiXingConditions.find(cond =>
-    tianGan === cond.tianGan && position === cond.gong
-  );
+  if (tianGan === '无') {
+    return { hasJiXing: false };
+  }
 
-  if (condition) {
+  const stems = Array.isArray(tianGan) ? tianGan : [tianGan];
+  const matched: Array<{ type: LiuYiJiXingType; description: string }> = [];
+  for (const stem of stems) {
+    const condition = liuYiJiXingConditions.find(cond => stem === cond.tianGan && position === cond.gong);
+    if (condition && !matched.some(m => m.type === condition.type)) {
+      matched.push({ type: condition.type, description: condition.description });
+    }
+  }
+
+  if (matched.length > 0) {
     return {
       hasJiXing: true,
-      type: condition.type,
-      description: condition.description
+      type: matched[0].type,
+      description: matched.map(m => m.description).join('；'),
+      matches: matched,
     };
   }
 
