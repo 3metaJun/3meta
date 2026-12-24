@@ -5,7 +5,7 @@ import { zhTW } from '../i18n/locales/zh-TW';
 
 const HOUR = 3600 * 1000;
 
-/** Names carried by the charts of every 时辰 of 2026. */
+/** Names carried by charts cast at two-hour steps through 2026. */
 const collectPatternNames = () => {
     const auspicious = new Set<string>();
     const inauspicious = new Set<string>();
